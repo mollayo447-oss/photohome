@@ -1,0 +1,2 @@
+MediaPipe Tasks Vision 0.10.14 (Apache-2.0) and the Face Landmarker model (Apache-2.0), served locally for the face filters.
+https://github.com/google-ai-edge/mediapipe
