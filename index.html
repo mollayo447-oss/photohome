@@ -1315,7 +1315,7 @@ input:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
   }
   function carrotNose(s, g) { frame(s, g.nose, g.ang, () => sticker(s, STK['carrot'], .93, .09, g.eyeD * 1.25, .33)); }
   const fxCanvas = $('fx'), fxCtx = fxCanvas.getContext('2d');
-  let fxId = 'none', landmarker = null, fxLoading = false, fxFailed = false, fxRunning = false, sm = null, lostFor = 0, lastTs = 0;
+  let fxId = 'none', landmarker = null, fxLoading = false, fxFailed = false, fxRunning = false, tracks = [], lostFor = 0, lastTs = 0;
   const KEEP = [1, 4, 10, 33, 133, 152, 234, 263, 362, 454, 13, 14];
   function fxStatus(t) { $('fxStatus').textContent = t; }
   function buildFx() {
@@ -1335,7 +1335,7 @@ input:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
     try {
       const vision = await import('./vendor/mediapipe/vision_bundle.mjs');
       const files = await vision.FilesetResolver.forVisionTasks(new URL('./vendor/mediapipe/wasm', location.href).href);
-      const opts = d => ({ baseOptions: { modelAssetPath: new URL('./vendor/mediapipe/face_landmarker.task', location.href).href, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
+      const opts = d => ({ baseOptions: { modelAssetPath: new URL('./vendor/mediapipe/face_landmarker.task', location.href).href, delegate: d }, runningMode: 'VIDEO', numFaces: 6 });
       try { landmarker = await vision.FaceLandmarker.createFromOptions(files, opts('GPU')); }
       catch (e) { landmarker = await vision.FaceLandmarker.createFromOptions(files, opts('CPU')); }
       fxStatus('');
@@ -1354,15 +1354,25 @@ input:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
     if (fxId !== 'none' && landmarker && video.readyState >= 2) {
       let ts = performance.now(); if (ts <= lastTs) ts = lastTs + 1; lastTs = ts;
       let res = null; try { res = landmarker.detectForVideo(video, ts); } catch (e) {}
-      const lm = res && res.faceLandmarks && res.faceLandmarks[0];
-      if (lm) {
-        const a = sm ? .5 : 1;
-        if (!sm) sm = {};
-        KEEP.forEach(k => { const p = { x: lm[k].x * vw, y: lm[k].y * vh }; const o = sm[k]; sm[k] = o ? { x: o.x + (p.x - o.x) * a, y: o.y + (p.y - o.y) * a } : p; });
-        lostFor = 0; face = true;
-      } else if (++lostFor > 8) sm = null;
-      if (sm) { drawFace(fxCtx, geom(sm), fxId); face = true; }
-      if (!lm && lostFor > 30) fxStatus('얼굴을 화면 가운데에 맞춰 주세요.'); else if (lm && !fxLoading) fxStatus('');
+      const found = (res && res.faceLandmarks) || [];
+      const seen = found.map(lm => { const o = {}; KEEP.forEach(k => { o[k] = { x: lm[k].x * vw, y: lm[k].y * vh }; }); return o; });
+      // match each detected face to the nearest tracked face so every person keeps smooth stickers
+      const used = new Set();
+      tracks.forEach(t => {
+        let best = -1, bd = Infinity;
+        seen.forEach((f, i) => { if (used.has(i)) return; const d = dist(f[4], t.sm[4]); if (d < bd) { bd = d; best = i; } });
+        if (best >= 0 && bd < vw * .25) {
+          used.add(best); const f = seen[best];
+          KEEP.forEach(k => { const o = t.sm[k]; t.sm[k] = { x: o.x + (f[k].x - o.x) * .5, y: o.y + (f[k].y - o.y) * .5 }; });
+          t.lost = 0;
+        } else t.lost++;
+      });
+      seen.forEach((f, i) => { if (!used.has(i)) tracks.push({ sm: f, lost: 0 }); });
+      tracks = tracks.filter(t => t.lost <= 8);
+      tracks.forEach(t => drawFace(fxCtx, geom(t.sm), fxId));
+      face = tracks.length > 0;
+      if (!found.length) lostFor++; else lostFor = 0;
+      if (lostFor > 30) fxStatus('얼굴을 화면 가운데에 맞춰 주세요.'); else if (found.length && !fxLoading) fxStatus('');
     }
     $('faceTag').hidden = !face;
   }
