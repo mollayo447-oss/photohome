@@ -161,7 +161,7 @@ svg.defs { position: absolute; width: 0; height: 0; }
   display: grid; place-items: center;
 }
 .curtain span { font: 700 30px/1 var(--font-hand); background: #fff; border: 2.5px solid var(--ink); padding: 8px 16px 6px; transform: rotate(-4deg); box-shadow: 3px 3px 0 var(--ink); }
-.stage.open .curtain { transform: translateX(86%); }
+.stage.open .curtain { transform: translateX(102%); }
 .stage.open .curtain span { opacity: 0; }
 .count {
   position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; pointer-events: none;
@@ -1313,7 +1313,7 @@ input:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
     holeCtx.globalCompositeOperation = 'source-over';
     s.drawImage(holeCanvas, -ax * w, -ay * h, w, h);
   }
-  function carrotNose(s, g) { frame(s, g.nose, g.ang, () => sticker(s, STK['carrot'], .93, .09, g.eyeD * 1.25, .12)); }
+  function carrotNose(s, g) { frame(s, g.nose, g.ang, () => sticker(s, STK['carrot'], .93, .09, g.eyeD * 1.25, .33)); }
   const fxCanvas = $('fx'), fxCtx = fxCanvas.getContext('2d');
   let fxId = 'none', landmarker = null, fxLoading = false, fxFailed = false, fxRunning = false, sm = null, lostFor = 0, lastTs = 0;
   const KEEP = [1, 4, 10, 33, 133, 152, 234, 263, 362, 454, 13, 14];
