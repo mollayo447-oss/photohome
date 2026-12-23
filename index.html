@@ -1275,9 +1275,34 @@ input:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
   // ---------- 4b. face filters (MediaPipe Face Landmarker, served from ./vendor) ----------
   const now = new Date(), FX_YEAR = String(now.getMonth() >= 10 ? now.getFullYear() + 1 : now.getFullYear());
   const FX = [
-    { id: 'none', name: '없음' }, { id: 'santa', name: '산타 모자' }, { id: 'glasses', name: FX_YEAR + ' 안경' },
-    { id: 'rudolph', name: '루돌프' }, { id: 'snowman', name: '눈사람' }, { id: 'elf', name: '엘프 모자' },
+    { id: 'none', name: '없음' }, { id: 'santa', name: '산타 모자' }, { id: 'snowman', name: '눈사람' },
+    { id: 'snowman3d', name: '말랑 눈사람' }, { id: 'carrot', name: '당근 코' }, { id: 'glasses', name: FX_YEAR + ' 안경' },
+    { id: 'rudolph', name: '루돌프' }, { id: 'elf', name: '엘프 모자' },
   ];
+  // real-photo stickers, cut out of the pictures the user supplied
+  const STK = {};
+  ['santa-hat', 'carrot', 'snowman-real', 'snowman-3d', 'santa-rope', 'santa-peek'].forEach(n => { const im = new Image(); im.src = './assets/stickers/' + n + '.png'; STK[n] = im; });
+  const ready = im => im && im.complete && im.naturalWidth > 0;
+  const holeCanvas = document.createElement('canvas'), holeCtx = holeCanvas.getContext('2d');
+  // draw a sticker so that its point (ax, ay) — fractions of its width/height — lands on the current origin
+  function sticker(s, im, ax, ay, w, rot) {
+    if (!ready(im)) return; const h = w * im.naturalHeight / im.naturalWidth;
+    s.save(); if (rot) s.rotate(rot); s.drawImage(im, -ax * w, -ay * h, w, h); s.restore();
+  }
+  // same, with a face-shaped hole punched at (hx, hy) with radii (rx, ry), all as fractions of the sticker
+  function stickerHole(s, im, ax, ay, w, hx, hy, rx, ry) {
+    if (!ready(im)) return; const h = w * im.naturalHeight / im.naturalWidth;
+    holeCanvas.width = Math.ceil(w); holeCanvas.height = Math.ceil(h);
+    holeCtx.drawImage(im, 0, 0, w, h);
+    holeCtx.globalCompositeOperation = 'destination-out';
+    const g = holeCtx.createRadialGradient(hx * w, hy * h, 0, hx * w, hy * h, 1); 
+    holeCtx.save(); holeCtx.translate(hx * w, hy * h); holeCtx.scale(rx * w, ry * h);
+    const soft = holeCtx.createRadialGradient(0, 0, .86, 0, 0, 1); soft.addColorStop(0, 'rgba(0,0,0,1)'); soft.addColorStop(1, 'rgba(0,0,0,0)');
+    holeCtx.fillStyle = soft; holeCtx.beginPath(); holeCtx.arc(0, 0, 1, 0, Math.PI * 2); holeCtx.fill(); holeCtx.restore();
+    holeCtx.globalCompositeOperation = 'source-over';
+    s.drawImage(holeCanvas, -ax * w, -ay * h, w, h);
+  }
+  function carrotNose(s, g) { frame(s, g.nose, g.ang, () => sticker(s, STK['carrot'], .93, .09, g.eyeD * 1.25, .93)); }
   const fxCanvas = $('fx'), fxCtx = fxCanvas.getContext('2d');
   let fxId = 'none', landmarker = null, fxLoading = false, fxFailed = false, fxRunning = false, sm = null, lostFor = 0, lastTs = 0;
   const KEEP = [1, 4, 10, 33, 133, 152, 234, 263, 362, 454, 13, 14];
@@ -1363,7 +1388,9 @@ input:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
   }
   function drawFace(s, g, id) {
     const W = g.faceW;
-    if (id === 'santa') frame(s, along(g.top, g.up, g.faceH * .1), g.ang, () => santaHat(s, W * 1.3, .12));
+    if (id === 'santa') frame(s, along(g.top, g.up, -g.faceH * .2), g.ang, () => sticker(s, STK['santa-hat'], .4, .7, W * 1.7, -.3));
+    if (id === 'carrot') carrotNose(s, g);
+    if (id === 'snowman3d') { frame(s, g.center, g.ang, () => stickerHole(s, STK['snowman-3d'], .5, .37, W * 4.3, .5, .37, .12, .135)); carrotNose(s, g); }
 
     if (id === 'glasses') frame(s, g.eyes, g.ang, () => {
       const d = g.eyeD, lw = d * .09;
@@ -1406,49 +1433,7 @@ input:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
       s.fillStyle = 'rgba(255,255,255,.75)'; s.beginPath(); s.ellipse(p.x - r * .35, p.y - r * .4, r * .25, r * .14, -.5, 0, 7); s.fill();
     }
 
-    if (id === 'snowman') {
-      const down = { x: -g.up.x, y: -g.up.y }, R = W * .86;
-      const C = along(g.center, g.up, g.faceH * .04);
-      const bodyC = along(C, down, R + W * .95);
-      const snow = (x, y, r) => { const gr = s.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r); gr.addColorStop(0, '#ffffff'); gr.addColorStop(.75, '#f1f4f8'); gr.addColorStop(1, '#cfd8e3'); return gr; };
-      // body + arms + buttons
-      frame(s, bodyC, g.ang, () => {
-        s.strokeStyle = '#5b3a1e'; s.lineWidth = W * .05; s.lineCap = 'round';
-        [-1, 1].forEach(sd => { s.beginPath(); s.moveTo(sd * W * .9, -W * .35); s.lineTo(sd * W * 1.6, -W * .85); s.moveTo(sd * W * 1.35, -W * .66); s.lineTo(sd * W * 1.42, -W * .95); s.moveTo(sd * W * 1.45, -W * .74); s.lineTo(sd * W * 1.7, -W * .7); s.stroke(); });
-        s.fillStyle = snow(0, 0, W * 1.2); s.beginPath(); s.arc(0, 0, W * 1.2, 0, 7); s.fill();
-        s.fillStyle = '#222'; [-.55, -.15, .25].forEach(t => { s.beginPath(); s.arc(0, W * t, W * .07, 0, 7); s.fill(); });
-      });
-      // head ring with a face hole
-      frame(s, C, g.ang, () => {
-        s.beginPath(); s.arc(0, 0, R, 0, Math.PI * 2);
-        s.ellipse(0, g.faceH * .03, W * .46, g.faceH * .6, 0, 0, Math.PI * 2);
-        s.fillStyle = snow(0, 0, R); s.fill('evenodd');
-        s.strokeStyle = 'rgba(160,175,195,.5)'; s.lineWidth = W * .02; s.beginPath(); s.ellipse(0, g.faceH * .03, W * .46, g.faceH * .6, 0, 0, 7); s.stroke();
-        // scarf
-        const sy = R * .92;
-        s.save(); rr(s, -R * .85, sy - W * .11, R * 1.7, W * .22, W * .08); s.clip();
-        s.fillStyle = '#8f4f44'; s.fillRect(-R, sy - W * .2, R * 2, W * .4);
-        s.strokeStyle = 'rgba(232,206,170,.7)'; s.lineWidth = W * .025;
-        for (let x = -R; x < R; x += W * .12) { s.beginPath(); s.moveTo(x, sy - W * .2); s.lineTo(x, sy + W * .2); s.stroke(); }
-        s.strokeStyle = 'rgba(60,70,90,.55)'; for (let y = sy - W * .1; y < sy + W * .12; y += W * .07) { s.beginPath(); s.moveTo(-R, y); s.lineTo(R, y); s.stroke(); }
-        s.restore();
-        s.fillStyle = '#8f4f44'; rr(s, R * .3, sy, W * .2, W * .55, W * .05); s.fill();
-        s.strokeStyle = 'rgba(232,206,170,.7)'; s.lineWidth = W * .02; for (let y = sy + W * .08; y < sy + W * .5; y += W * .1) { s.beginPath(); s.moveTo(R * .3, y); s.lineTo(R * .3 + W * .2, y); s.stroke(); }
-        // knit beanie
-        const hy = -R * .78;
-        s.fillStyle = '#e7a3c3'; s.beginPath(); s.moveTo(-R * .62, hy); s.quadraticCurveTo(-R * .55, hy - R * .62, 0, hy - R * .68); s.quadraticCurveTo(R * .55, hy - R * .62, R * .62, hy); s.closePath(); s.fill();
-        s.strokeStyle = 'rgba(160,70,110,.35)'; s.lineWidth = W * .02; for (let k = -3; k <= 3; k++) { s.beginPath(); s.moveTo(k * R * .16, hy); s.quadraticCurveTo(k * R * .12, hy - R * .4, k * R * .05, hy - R * .64); s.stroke(); }
-        rr(s, -R * .68, hy - R * .06, R * 1.36, R * .22, R * .08); s.fillStyle = '#c97aa0'; s.fill();
-        s.fillStyle = '#ff9a5c'; s.beginPath(); s.arc(0, hy - R * .74, R * .12, 0, 7); s.fill();
-      });
-      // carrot nose
-      frame(s, g.nose, g.ang, () => {
-        const L = g.eyeD * 1.05, h = g.eyeD * .2;
-        const cg = s.createLinearGradient(0, -h, 0, h); cg.addColorStop(0, '#ff9d3d'); cg.addColorStop(1, '#d9601a');
-        s.fillStyle = cg; s.beginPath(); s.moveTo(0, -h); s.quadraticCurveTo(L * .55, -h * .6, L, h * .25); s.quadraticCurveTo(L * .5, h * .9, 0, h); s.closePath(); s.fill();
-        s.strokeStyle = 'rgba(140,60,10,.5)'; s.lineWidth = h * .12; [.25, .45, .65].forEach(t => { s.beginPath(); s.moveTo(L * t, -h * (1 - t) * .7); s.lineTo(L * t + h * .1, h * (1 - t) * .5); s.stroke(); });
-      });
-    }
+    if (id === 'snowman') { frame(s, g.center, g.ang, () => stickerHole(s, STK['snowman-real'], .63, .24, W * 4.4, .63, .24, .118, .115)); carrotNose(s, g); }
 
     if (id === 'elf') {
       frame(s, along(g.top, g.up, g.faceH * .08), g.ang, () => {
@@ -1488,49 +1473,15 @@ input:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
       box.appendChild(b);
     });
   }
-  function santaHead(s, S, mouthOpen) {
-    s.fillStyle = '#f3c3a6'; s.beginPath(); s.arc(0, 0, S * .36, 0, 7); s.fill();
-    s.fillStyle = 'rgba(240,120,120,.55)'; s.beginPath(); s.arc(-S * .2, S * .06, S * .08, 0, 7); s.arc(S * .2, S * .06, S * .08, 0, 7); s.fill();
-    s.fillStyle = '#f5f5f2';
-    [[-.3, .2, .16], [-.16, .34, .18], [0, .42, .2], [.16, .34, .18], [.3, .2, .16], [-.08, .52, .15], [.08, .52, .15], [0, .6, .13]].forEach(([x, y, r]) => { s.beginPath(); s.arc(S * x, S * y, S * r, 0, 7); s.fill(); });
-    s.fillStyle = '#ffffff'; s.beginPath(); s.ellipse(-S * .1, S * .12, S * .13, S * .07, .3, 0, 7); s.ellipse(S * .1, S * .12, S * .13, S * .07, -.3, 0, 7); s.fill();
-    s.fillStyle = '#e8a088'; s.beginPath(); s.arc(0, S * .06, S * .07, 0, 7); s.fill();
-    s.fillStyle = '#2a1a12'; s.beginPath(); s.arc(-S * .12, -S * .06, S * .035, 0, 7); s.arc(S * .12, -S * .06, S * .035, 0, 7); s.fill();
-    s.strokeStyle = '#eee'; s.lineWidth = S * .04; s.lineCap = 'round'; s.beginPath(); s.moveTo(-S * .2, -S * .14); s.lineTo(-S * .06, -S * .16); s.moveTo(S * .06, -S * .16); s.lineTo(S * .2, -S * .14); s.stroke();
-    if (mouthOpen) { s.fillStyle = '#8a2a2a'; s.beginPath(); s.ellipse(0, S * .22, S * .06, S * .05, 0, 0, 7); s.fill(); }
-    s.save(); s.translate(0, -S * .22); santaHat(s, S * .85, .2); s.restore();
-  }
-  function glove(s, x, y, r) { s.fillStyle = '#f7f7f4'; s.strokeStyle = 'rgba(150,150,150,.5)'; s.lineWidth = r * .12; s.beginPath(); s.ellipse(x, y, r, r * .85, 0, 0, 7); s.fill(); s.stroke(); }
   function drawRopeSanta(s, vw, vh, t) {
-    const S = vh * .34, ax = vw * .78, sw = Math.sin(t * 1.3) * .16;
-    s.save(); s.translate(ax, 0); s.rotate(sw);
-    const hy = vh * .3;
-    s.strokeStyle = '#c9a66b'; s.lineWidth = S * .06; s.beginPath(); s.moveTo(0, -10); s.lineTo(0, hy + S * 1.4); s.stroke();
-    s.strokeStyle = 'rgba(120,90,40,.5)'; s.lineWidth = S * .02; s.setLineDash([S * .05, S * .05]); s.beginPath(); s.moveTo(0, 0); s.lineTo(0, hy + S * 1.4); s.stroke(); s.setLineDash([]);
-    s.save(); s.translate(S * .1, hy + S * .55); s.rotate(.35);
-    s.fillStyle = '#b5121b'; s.beginPath(); s.ellipse(0, 0, S * .42, S * .5, 0, 0, 7); s.fill();
-    s.fillStyle = '#c81d25'; s.save(); s.translate(-S * .25, -S * .35); s.rotate(-.9); rr(s, -S * .1, -S * .45, S * .22, S * .5, S * .1); s.fill(); s.fillStyle = '#2b2321'; rr(s, -S * .12, -S * .62, S * .26, S * .22, S * .06); s.fill(); s.restore();
-    s.fillStyle = '#c81d25'; s.save(); s.translate(-S * .1, S * .42); s.rotate(.8); rr(s, -S * .1, 0, S * .22, S * .45, S * .1); s.fill(); s.fillStyle = '#2b2321'; rr(s, -S * .14, S * .4, S * .3, S * .2, S * .07); s.fill(); s.restore();
-    s.fillStyle = '#2b2321'; s.fillRect(-S * .42, -S * .02, S * .84, S * .12); s.strokeStyle = '#d9b44a'; s.lineWidth = S * .03; s.strokeRect(-S * .08, -S * .02, S * .16, S * .12);
-    s.fillStyle = '#f5f5f2'; s.fillRect(-S * .04, -S * .5, S * .08, S * .48);
-    s.restore();
-    glove(s, -S * .02, hy, S * .1); glove(s, S * .02, hy + S * .16, S * .1);
-    s.save(); s.translate(S * .45, hy + S * .05); s.rotate(.25); santaHead(s, S * .9, true); s.restore();
-    s.restore();
+    const im = STK['santa-rope']; if (!ready(im)) return;
+    const h = vh * .82, w = h * im.naturalWidth / im.naturalHeight;
+    s.save(); s.translate(vw * .8, -vh * .02); s.rotate(Math.sin(t * 1.3) * .12); sticker(s, im, .58, 0, w); s.restore();
   }
   function drawPeekSanta(s, vw, vh, t) {
-    const S = vh * .3, slide = (Math.sin(t * .8) * .5 + .5), x = vw + S * .22 - slide * S * .45, y = vh * .62;
-    s.save(); s.translate(x, y); s.rotate(-.18);
-    s.fillStyle = '#c81d25'; rr(s, -S * .55, S * .25, S * 1.1, S * 1.2, S * .3); s.fill();
-    s.fillStyle = '#f5f5f2'; rr(s, -S * .08, S * .25, S * .16, S * 1.2, S * .06); s.fill();
-    santaHead(s, S, false);
-    s.restore();
-    const hx = x - S * .62, hy = y + S * .1;
-    s.save(); s.translate(hx, hy); s.rotate(-.5);
-    s.fillStyle = '#c81d25'; rr(s, 0, -S * .09, S * .5, S * .18, S * .08); s.fill();
-    s.fillStyle = '#f5f5f2'; rr(s, -S * .02, -S * .12, S * .1, S * .24, S * .05); s.fill();
-    glove(s, -S * .08, 0, S * .1); s.fillStyle = '#f7f7f4'; rr(s, -S * .3, -S * .04, S * .24, S * .07, S * .035); s.fill();
-    s.restore();
+    const im = STK['santa-peek']; if (!ready(im)) return;
+    const h = vh * .95, w = h * im.naturalWidth / im.naturalHeight, slide = Math.sin(t * .8) * .5 + .5;
+    s.save(); s.translate(vw - w * (.78 + .18 * slide), vh * .06); sticker(s, im, 0, 0, w); s.restore();
   }
   function drawLights(s, vw, vh, t) {
     const cols = ['#ff4d4d', '#ffd23f', '#4dd97a', '#4db3ff', '#ff7ad9'];
